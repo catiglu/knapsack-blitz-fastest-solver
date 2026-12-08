@@ -3,3 +3,4 @@ tmp_out/
 __pycache__/
 *.pyc
 .pytest_cache/
+_run_out/
