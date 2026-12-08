@@ -6,7 +6,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from main import solve_case
+from main import solve_case, solve_mitm
 
 
 def brute(W, items):
@@ -67,8 +67,11 @@ def cross_check(seed, trials=200):
         a_cap = solve_capacity(usable, W)
         a_val = solve_value(usable, W, tv)
         a_mitm = solve_mitm(usable, W)
-        if not (a_cap == a_val == a_mitm):
+        if a_mitm is not None and not (a_cap == a_val == a_mitm):
             print("CROSS MISMATCH", W, usable, a_cap, a_val, a_mitm)
+            return False
+        if a_cap != a_val:
+            print("CROSS MISMATCH", W, usable, a_cap, a_val)
             return False
     print("cross_check seed", seed, "OK")
     return True
@@ -124,7 +127,22 @@ def bench():
     timeit("20000-valdp", cases)
 
 
+def adversarial():
+    """Every subset Pareto-optimal: the MITM cap must trip, not explode."""
+    items = [(1 << i, 1 << i) for i in range(40)]
+    W = sum(w for w, _ in items) // 2
+    if solve_mitm(items, W) is not None:
+        print("adversarial: expected the frontier cap to trip")
+        return False
+    t0 = time.perf_counter()
+    got = solve_case(W, items)
+    dt = time.perf_counter() - t0
+    print("adversarial %.3fs answer=%d" % (dt, got))
+    return isinstance(got, int) and dt < 2.0
+
+
 if __name__ == "__main__":
     ok = all(fuzz(s) for s in (1, 2, 3)) and all(cross_check(s) for s in (11, 12, 13))
+    ok = ok and adversarial()
     if ok:
         bench()

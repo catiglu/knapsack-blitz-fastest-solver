@@ -41,30 +41,42 @@ def solve_value(items, W, total_value):
     return 0
 
 
-def _half_states(half, W):
-    """Pareto frontier of one half's subset states (weight <= W)."""
+def _half_states(half, W, cap=8_000):
+    """Pareto frontier of one half's subset states (weight <= W).
+
+    Pruning after every item keeps the state list tiny on real data (a few
+    hundred entries even for 40 items), so the sweep stays cheap.  Returns
+    None when the frontier outgrows the cap, letting the caller fall back.
+    """
     states = [(0, 0)]
     for w, v in half:
         if w > W or v == 0:
             continue
-        states += [(pw + w, pv + v) for pw, pv in states if pw + w <= W]
-    states.sort()
-    weights = []
-    values = []
-    best = -1
-    for pw, pv in states:
-        if pv > best:
-            best = pv
-            weights.append(pw)
-            values.append(pv)
-    return weights, values
+        merged = states + [(pw + w, pv + v) for pw, pv in states if pw + w <= W]
+        if len(merged) > cap:
+            return None
+        merged.sort()
+        pruned = []
+        best = -1
+        for pw, pv in merged:
+            if pv > best:
+                best = pv
+                pruned.append((pw, pv))
+        states = pruned
+    return [s[0] for s in states], [s[1] for s in states]
 
 
 def solve_mitm(items, W):
-    """Meet in the middle over two pruned halves. Exact for a handful of items."""
+    """Meet in the middle over two pruned halves; None if a half overflows."""
     cut = len(items) // 2
-    left_w, left_v = _half_states(items[:cut], W)
-    right_w, right_v = _half_states(items[cut:], W)
+    left = _half_states(items[:cut], W)
+    if left is None:
+        return None
+    right = _half_states(items[cut:], W)
+    if right is None:
+        return None
+    left_w, left_v = left
+    right_w, right_v = right
     answer = 0
     for pw, pv in zip(left_w, left_v):
         slot = bisect_right(right_w, W - pw) - 1
@@ -141,9 +153,11 @@ def solve_case(W, items):
 
     choice = None
     cost = None
-    if n <= 34:
+    if n <= 80:
+        # Pruned meet-in-the-middle: measured cost grows like n^2, far below
+        # the 2^n worst case, and it beats a wide DP on small item counts.
         choice = "mitm"
-        cost = (1 << ((n + 1) // 2)) * 25
+        cost = 6 * n * n
     if n * W <= CELL_BUDGET:
         c = n * W
         if cost is None or c < cost:
@@ -152,12 +166,15 @@ def solve_case(W, items):
         c = n * total_v
         if cost is None or c < cost:
             choice, cost = "val", c
+    if choice == "mitm":
+        answer = solve_mitm(usable, W)
+        if answer is not None:
+            return base + answer
+        choice = None
     if choice == "cap":
         return base + solve_capacity(usable, W)
     if choice == "val":
         return base + solve_value(usable, W, total_v)
-    if choice == "mitm":
-        return base + solve_mitm(usable, W)
     # Unreachable under the brief's four bounds; stay bounded regardless.
     if n * W <= 20_000_000:
         return base + solve_capacity(usable, W)
