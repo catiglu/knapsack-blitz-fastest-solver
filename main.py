@@ -15,8 +15,35 @@ CELL_BUDGET = 2_000_000
 INF = 1 << 60
 
 
+def _reduce_by_weight(items, W):
+    """Keep only the best W//w values for each weight w.
+
+    A solution can hold at most W//w items of weight w, so dropping the
+    rest is exact.  Collapses 20k near-duplicate items into a few hundred.
+    """
+    groups = {}
+    for w, v in items:
+        if w > W or v == 0:
+            continue
+        bucket = groups.get(w)
+        if bucket is None:
+            groups[w] = [v]
+        else:
+            bucket.append(v)
+    reduced = []
+    for w, values in groups.items():
+        keep = W // w
+        if len(values) > keep:
+            values.sort(reverse=True)
+            del values[keep:]
+        reduced.extend((w, v) for v in values)
+    return reduced
+
+
 def solve_capacity(items, W):
     """DP over capacities. Exact when n * W is small."""
+    if len(items) > 4 * W:
+        items = _reduce_by_weight(items, W)
     dp = [0] * (W + 1)
     for w, v in items:
         if w > W or v == 0:
@@ -41,7 +68,7 @@ def solve_value(items, W, total_value):
     return 0
 
 
-def _half_states(half, W, cap=8_000):
+def _half_states(half, W, cap=70_000):
     """Pareto frontier of one half's subset states (weight <= W).
 
     Pruning after every item keeps the state list tiny on real data (a few
